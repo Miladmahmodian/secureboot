@@ -1,0 +1,7 @@
+/Debug/
+Release/
+/test_flash/
+*.o
+*.d
+flash.bin
+test_flash.bin
