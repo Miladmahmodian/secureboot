@@ -4,15 +4,21 @@
 
 # Add inputs and outputs from these tool invocations to the build variables 
 C_SRCS += \
+../src/device.c \
 ../src/flash_file.c \
+../src/image.c \
 ../src/main.c 
 
 C_DEPS += \
+./src/device.d \
 ./src/flash_file.d \
+./src/image.d \
 ./src/main.d 
 
 OBJS += \
+./src/device.o \
 ./src/flash_file.o \
+./src/image.o \
 ./src/main.o 
 
 
@@ -28,7 +34,7 @@ src/%.o: ../src/%.c src/subdir.mk
 clean: clean-src
 
 clean-src:
-	-$(RM) ./src/flash_file.d ./src/flash_file.o ./src/main.d ./src/main.o
+	-$(RM) ./src/device.d ./src/device.o ./src/flash_file.d ./src/flash_file.o ./src/image.d ./src/image.o ./src/main.d ./src/main.o
 
 .PHONY: clean-src
 
