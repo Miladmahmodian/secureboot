@@ -49,6 +49,10 @@ typedef struct {
 /* Structural validation of a complete image (header + payload) held in memory. */
 img_err_t image_parse(const uint8_t *buf, size_t len, image_info_t *out);
 
+/* Validates a 16-byte payload descriptor against the header version. */
+img_err_t image_parse_descriptor(const uint8_t *desc, uint32_t version,
+                                 uint32_t *step, uint32_t *health);
+
 /* Reads the declared payload_size from a 144-byte header (no validation). */
 uint32_t image_peek_payload_size(const uint8_t *header);
 

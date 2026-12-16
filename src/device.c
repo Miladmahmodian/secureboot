@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <inttypes.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -20,7 +21,7 @@ static char slot_ch(int slot)
     return slot == 0 ? 'A' : 'B';
 }
 
-/* ---- JSON output helpers ------------------------------------------------ */
+/* ---- Output helpers ----------------------------------------------------- */
 
 static void reply_err(const char *code, const char *msg)
 {
@@ -35,20 +36,35 @@ static void print_hex(const uint8_t *p, size_t n)
     }
 }
 
-static const char *state_name(dev_state_t s)
+/* Diagnostics go to stderr so stdout stays "one JSON per response". */
+static void boot_log(const char *fmt, ...)
 {
-    switch (s) {
-    case ST_CONFIRMED:         return "confirmed";
-    case ST_PENDING:           return "pending";
-    case ST_TRIAL:             return "trial";
-    case ST_RECOVERY_REQUIRED: return "recovery_required";
-    }
-    return "recovery_required";
+    va_list ap;
+    fputs("[boot] ", stderr);
+    va_start(ap, fmt);
+    vfprintf(stderr, fmt, ap);
+    va_end(ap);
+    fputc('\n', stderr);
 }
 
-/* ---- Boot --------------------------------------------------------------- */
+static const char *meta_state_name(meta_state_t s)
+{
+    switch (s) {
+    case META_CONFIRMED: return "confirmed";
+    case META_PENDING:   return "pending";
+    case META_TRIAL:     return "trial";
+    }
+    return "?";
+}
 
-/* Reads a slot back from flash and runs the full structural check on it. */
+static const char *state_name(const device_t *d)
+{
+    return d->recovery ? "recovery_required" : meta_state_name(d->rec.state);
+}
+
+/* ---- Image checks ------------------------------------------------------- */
+
+/* Reads a slot back from flash and runs the full check on it. */
 static img_err_t load_slot(int slot, image_info_t *info)
 {
     uint8_t hdr[IMG_HEADER_LEN];
@@ -71,24 +87,148 @@ static img_err_t load_slot(int slot, image_info_t *info)
     return image_verify_crypto(g_img, total, info);
 }
 
+/* The slot must hold a valid image AND be exactly the one the record names. */
+static int slot_matches(int slot, uint32_t version, uint64_t counter,
+                        const uint8_t sha[32], image_info_t *info)
+{
+    return load_slot(slot, info) == IMG_OK &&
+           info->firmware_version == version &&
+           info->security_counter == counter &&
+           memcmp(info->payload_sha256, sha, 32) == 0;
+}
+
+static void clear_candidate(meta_record_t *r)
+{
+    r->candidate_slot = 0;
+    r->candidate_version = 0;
+    r->candidate_counter = 0;
+    memset(r->candidate_sha256, 0, sizeof r->candidate_sha256);
+}
+
+/* ---- Boot --------------------------------------------------------------- */
+
+static int first_boot_init(device_t *d)
+{
+    image_info_t a;
+    meta_record_t first;
+
+    if (load_slot(0, &a) != IMG_OK) {
+        boot_log("no metadata and no valid image in slot A");
+        return -1;
+    }
+    memset(&first, 0, sizeof first);
+    first.state = META_CONFIRMED;
+    first.confirmed_slot = 0;
+    first.confirmed_version = a.firmware_version;
+    first.confirmed_counter = a.security_counter;
+    memcpy(first.confirmed_sha256, a.payload_sha256, 32);
+
+    if (meta_init(&first, &d->rec, &d->meta_page) != 0) {
+        boot_log("cannot write initial metadata");
+        return -1;
+    }
+    boot_log("first boot: metadata initialised from slot A (version %" PRIu32
+             ", counter %" PRIu64 ")", a.firmware_version, a.security_counter);
+    return 0;
+}
+
+/* Commit a copy of the current record with `state` and no candidate. */
+static int commit_back_to_confirmed(device_t *d)
+{
+    meta_record_t next = d->rec;
+    next.state = META_CONFIRMED;
+    clear_candidate(&next);
+    return meta_commit(&d->rec, &d->meta_page, &next);
+}
+
 void device_boot(device_t *d)
 {
     memset(d, 0, sizeof *d);
+    d->recovery = 1;                       /* until proven otherwise */
 
-    if (load_slot(0, &d->active) == IMG_OK) {
-        d->state = ST_CONFIRMED;
-        d->active_slot = 0;
-        d->confirmed_counter = d->active.security_counter;
-    } else {
-        d->state = ST_RECOVERY_REQUIRED;
+    switch (meta_load(&d->rec, &d->meta_page)) {
+    case META_LOAD_OK:
+        break;
+    case META_LOAD_FACTORY:
+        if (first_boot_init(d) != 0) {
+            memset(&d->rec, 0, sizeof d->rec);
+            return;
+        }
+        break;
+    case META_LOAD_CORRUPT:
+        boot_log("both metadata pages are invalid -> RECOVERY_REQUIRED");
+        return;
+    case META_LOAD_IO:
+        boot_log("cannot read metadata -> RECOVERY_REQUIRED");
+        return;
     }
+    boot_log("metadata: page %d, seq %" PRIu64 ", state %s", d->meta_page,
+             d->rec.seq, meta_state_name(d->rec.state));
+
+    /* The confirmed image must always be runnable: it is the fallback. */
+    image_info_t conf;
+    if (!slot_matches(d->rec.confirmed_slot, d->rec.confirmed_version,
+                      d->rec.confirmed_counter, d->rec.confirmed_sha256, &conf)) {
+        boot_log("confirmed image in slot %c is invalid -> RECOVERY_REQUIRED",
+                 slot_ch(d->rec.confirmed_slot));
+        memset(&d->rec, 0, sizeof d->rec);
+        return;
+    }
+    d->recovery = 0;
+    d->active_slot = d->rec.confirmed_slot;
+    d->active = conf;
+
+    if (d->rec.state == META_PENDING) {
+        image_info_t cand;
+        int slot = d->rec.candidate_slot;
+
+        if (slot_matches(slot, d->rec.candidate_version, d->rec.candidate_counter,
+                         d->rec.candidate_sha256, &cand)) {
+            meta_record_t next = d->rec;
+            next.state = META_TRIAL;
+            if (meta_commit(&d->rec, &d->meta_page, &next) == 0) {
+                d->active_slot = slot;
+                d->active = cand;
+                boot_log("pending image valid: trial marker committed, running slot %c",
+                         slot_ch(slot));
+            } else {
+                boot_log("cannot write trial marker: staying on the confirmed image");
+            }
+        } else {
+            boot_log("pending image in slot %c is not valid: dropped", slot_ch(slot));
+            if (commit_back_to_confirmed(d) != 0) {
+                boot_log("cannot write metadata (still pending on flash)");
+            }
+        }
+    } else if (d->rec.state == META_TRIAL) {
+        boot_log("restart during trial without CONFIRM: back to slot %c",
+                 slot_ch(d->rec.confirmed_slot));
+        if (commit_back_to_confirmed(d) != 0) {
+            boot_log("cannot write metadata (still in trial on flash)");
+        }
+    }
+}
+
+/*
+ * The payload descriptor is read from the active slot in flash every time it
+ * is needed (not cached), so SAMPLE and CONFIRM act on the stored payload.
+ */
+static int read_active_descriptor(const device_t *d, uint32_t *step, uint32_t *health)
+{
+    uint8_t desc[IMG_DESC_LEN];
+
+    if (flash_read(slot_off(d->active_slot) + IMG_HEADER_LEN, desc, sizeof desc) != 0) {
+        return -1;
+    }
+    return image_parse_descriptor(desc, d->active.firmware_version, step, health) == IMG_OK
+               ? 0 : -1;
 }
 
 /* ---- Commands ----------------------------------------------------------- */
 
 static void cmd_status(const device_t *d)
 {
-    if (d->state == ST_RECOVERY_REQUIRED) {
+    if (d->recovery) {
         puts("{\"ok\":true,\"state\":\"recovery_required\",\"active_slot\":null,"
              "\"firmware_version\":null,\"confirmed_counter\":null,"
              "\"payload_sha256\":null}");
@@ -98,8 +238,8 @@ static void cmd_status(const device_t *d)
     printf("{\"ok\":true,\"state\":\"%s\",\"active_slot\":\"%c\","
            "\"firmware_version\":%" PRIu32 ",\"confirmed_counter\":%" PRIu64
            ",\"payload_sha256\":\"",
-           state_name(d->state), slot_ch(d->active_slot),
-           d->active.firmware_version, d->confirmed_counter);
+           state_name(d), slot_ch(d->active_slot),
+           d->active.firmware_version, d->rec.confirmed_counter);
     print_hex(d->active.payload_sha256, 32);
     puts("\"}");
     fflush(stdout);
@@ -136,11 +276,11 @@ static int read_image_file(const char *path, size_t *len_out)
 
 static void cmd_install(device_t *d, const char *path)
 {
-    if (d->state == ST_RECOVERY_REQUIRED) {
-        reply_err("RECOVERY_REQUIRED", "no valid image in flash");
+    if (d->recovery) {
+        reply_err("RECOVERY_REQUIRED", "no valid image or metadata");
         return;
     }
-    if (d->state == ST_TRIAL) {
+    if (d->rec.state == META_TRIAL) {
         reply_err("CONFLICT", "install not allowed during trial");
         return;
     }
@@ -171,19 +311,25 @@ static void cmd_install(device_t *d, const char *path)
         return;
     }
 
+    /* Anti-rollback: the counter must beat the CONFIRMED counter. */
+    if (info.security_counter <= d->rec.confirmed_counter) {
+        reply_err("ROLLBACK", "security counter not greater than confirmed counter");
+        return;
+    }
+
     /* Same image already pending: successful no-op. */
-    if (d->state == ST_PENDING &&
-        info.firmware_version == d->pending.firmware_version &&
-        info.security_counter == d->pending.security_counter &&
-        memcmp(info.payload_sha256, d->pending.payload_sha256, 32) == 0) {
+    if (d->rec.state == META_PENDING &&
+        info.firmware_version == d->rec.candidate_version &&
+        info.security_counter == d->rec.candidate_counter &&
+        memcmp(info.payload_sha256, d->rec.candidate_sha256, 32) == 0) {
         printf("{\"ok\":true,\"slot\":\"%c\",\"firmware_version\":%" PRIu32 "}\n",
-               slot_ch(d->pending_slot), info.firmware_version);
+               slot_ch(d->rec.candidate_slot), info.firmware_version);
         fflush(stdout);
         return;
     }
 
-    /* Write to the inactive slot only; the active slot is never touched. */
-    int target = 1 - d->active_slot;
+    /* 1) image into the inactive slot (the confirmed slot is never touched) */
+    int target = 1 - d->rec.confirmed_slot;
     if (flash_erase(slot_off(target), SLOT_SIZE) != 0 ||
         flash_program(slot_off(target), g_img, len) != 0 ||
         flash_sync() != 0) {
@@ -191,33 +337,90 @@ static void cmd_install(device_t *d, const char *path)
         return;
     }
 
-    d->pending = info;
-    d->pending_slot = target;
-    d->state = ST_PENDING;
+    /* 2) only now record it: until this commit the old state stays valid */
+    meta_record_t next = d->rec;
+    next.state = META_PENDING;
+    next.candidate_slot = (uint8_t)target;
+    next.candidate_version = info.firmware_version;
+    next.candidate_counter = info.security_counter;
+    memcpy(next.candidate_sha256, info.payload_sha256, 32);
+    if (meta_commit(&d->rec, &d->meta_page, &next) != 0) {
+        reply_err("IO_ERROR", "metadata write failed");
+        return;
+    }
+
     printf("{\"ok\":true,\"slot\":\"%c\",\"firmware_version\":%" PRIu32 "}\n",
            slot_ch(target), info.firmware_version);
     fflush(stdout);
 }
 
+/* RESTART behaves exactly like killing the process and starting it again. */
 static void cmd_restart(device_t *d)
 {
-    switch (d->state) {
-    case ST_RECOVERY_REQUIRED:
-        reply_err("RECOVERY_REQUIRED", "no valid image in flash");
-        return;
-    case ST_PENDING:
-        /* Pending -> Trial. (Not persisted yet: step 5.) */
-        d->active_slot = d->pending_slot;
-        d->active = d->pending;
-        d->state = ST_TRIAL;
-        break;
-    case ST_CONFIRMED:
-        break;
-    case ST_TRIAL:
-        reply_err("NOT_IMPLEMENTED", "trial revert comes in step 4");
+    device_boot(d);
+    if (d->recovery) {
+        reply_err("RECOVERY_REQUIRED", "no valid image or metadata");
         return;
     }
-    puts("{\"ok\":true}");
+    printf("{\"ok\":true,\"state\":\"%s\"}\n", state_name(d));
+    fflush(stdout);
+}
+
+static void cmd_confirm(device_t *d)
+{
+    uint32_t step, health;
+
+    if (d->recovery) {
+        reply_err("RECOVERY_REQUIRED", "no valid image or metadata");
+        return;
+    }
+    if (d->rec.state != META_TRIAL) {
+        reply_err("NOT_IN_TRIAL", "CONFIRM is only valid during trial");
+        return;
+    }
+    if (read_active_descriptor(d, &step, &health) != 0) {
+        reply_err("IO_ERROR", "cannot read payload descriptor");
+        return;
+    }
+    if (health == 0) {
+        /* Failed confirm: nothing is written. */
+        reply_err("UNHEALTHY", "health_ok=0 blocks CONFIRM");
+        return;
+    }
+
+    /* One record = version, counter and slot switch together (single decision). */
+    meta_record_t next = d->rec;
+    next.state = META_CONFIRMED;
+    next.confirmed_slot = d->rec.candidate_slot;
+    next.confirmed_version = d->rec.candidate_version;
+    next.confirmed_counter = d->rec.candidate_counter;
+    memcpy(next.confirmed_sha256, d->rec.candidate_sha256, 32);
+    clear_candidate(&next);
+    if (meta_commit(&d->rec, &d->meta_page, &next) != 0) {
+        reply_err("IO_ERROR", "metadata write failed");
+        return;
+    }
+
+    printf("{\"ok\":true,\"firmware_version\":%" PRIu32 ",\"confirmed_counter\":%" PRIu64 "}\n",
+           d->rec.confirmed_version, d->rec.confirmed_counter);
+    fflush(stdout);
+}
+
+static void cmd_sample(device_t *d)
+{
+    uint32_t step, health;
+
+    if (d->recovery) {
+        reply_err("RECOVERY_REQUIRED", "no valid image or metadata");
+        return;
+    }
+    if (read_active_descriptor(d, &step, &health) != 0) {
+        reply_err("IO_ERROR", "cannot read payload descriptor");
+        return;
+    }
+    d->runtime_counter += step;
+    printf("{\"ok\":true,\"sample_step\":%" PRIu32 ",\"sample_counter\":%" PRIu64 "}\n",
+           step, d->runtime_counter);
     fflush(stdout);
 }
 
@@ -252,8 +455,10 @@ int device_handle_line(device_t *d, char *line)
         cmd_install(d, arg);
     } else if (strcmp(cmd, "RESTART") == 0) {
         cmd_restart(d);
-    } else if (strcmp(cmd, "CONFIRM") == 0 || strcmp(cmd, "SAMPLE") == 0) {
-        reply_err("NOT_IMPLEMENTED", "comes in step 4");
+    } else if (strcmp(cmd, "CONFIRM") == 0) {
+        cmd_confirm(d);
+    } else if (strcmp(cmd, "SAMPLE") == 0) {
+        cmd_sample(d);
     } else if (strcmp(cmd, "QUIT") == 0) {
         puts("{\"ok\":true}");
         fflush(stdout);

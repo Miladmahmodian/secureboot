@@ -2,28 +2,35 @@
 
 #include <string.h>
 
+#include "le.h"
+
 /* Board ID: "FG-GW-001" zero padded; all 16 bytes are compared. */
 static const uint8_t EXPECTED_BOARD_ID[16] = "FG-GW-001";
 
-static uint16_t rd16(const uint8_t *p)
-{
-    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
-}
-
-static uint32_t rd32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-}
-
-static uint64_t rd64(const uint8_t *p)
-{
-    return (uint64_t)rd32(p) | ((uint64_t)rd32(p + 4) << 32);
-}
-
 uint32_t image_peek_payload_size(const uint8_t *header)
 {
-    return rd32(header + IMG_OFF_PAYLOAD_SIZE);
+    return le_rd32(header + IMG_OFF_PAYLOAD_SIZE);
+}
+
+/* Payload descriptor: "FGFW" | version | sample_step | health_ok (4 x 4 bytes) */
+img_err_t image_parse_descriptor(const uint8_t *desc, uint32_t version,
+                                 uint32_t *step, uint32_t *health)
+{
+    if (memcmp(desc, "FGFW", 4) != 0 || le_rd32(desc + 4) != version) {
+        return IMG_ERR_DESCRIPTOR;
+    }
+    uint32_t s = le_rd32(desc + 8);
+    uint32_t h = le_rd32(desc + 12);
+    if (s < 1 || s > 100 || h > 1) {
+        return IMG_ERR_DESCRIPTOR;
+    }
+    if (step != NULL) {
+        *step = s;
+    }
+    if (health != NULL) {
+        *health = h;
+    }
+    return IMG_OK;
 }
 
 img_err_t image_parse(const uint8_t *buf, size_t len, image_info_t *out)
@@ -34,27 +41,27 @@ img_err_t image_parse(const uint8_t *buf, size_t len, image_info_t *out)
     if (memcmp(buf + IMG_OFF_MAGIC, "FGIM", 4) != 0) {
         return IMG_ERR_MAGIC;
     }
-    if (rd16(buf + IMG_OFF_FORMAT) != 1u) {
+    if (le_rd16(buf + IMG_OFF_FORMAT) != 1u) {
         return IMG_ERR_FORMAT;
     }
-    if (rd16(buf + IMG_OFF_HEADER_LEN) != IMG_HEADER_LEN) {
+    if (le_rd16(buf + IMG_OFF_HEADER_LEN) != IMG_HEADER_LEN) {
         return IMG_ERR_HEADER_LEN;
     }
     if (memcmp(buf + IMG_OFF_BOARD_ID, EXPECTED_BOARD_ID, 16) != 0) {
         return IMG_ERR_BOARD;
     }
 
-    uint32_t version = rd32(buf + IMG_OFF_VERSION);
+    uint32_t version = le_rd32(buf + IMG_OFF_VERSION);
     if (version == 0) {
         return IMG_ERR_VERSION;
     }
-    uint64_t counter = rd64(buf + IMG_OFF_COUNTER);
+    uint64_t counter = le_rd64(buf + IMG_OFF_COUNTER);
     if (counter == 0) {
         return IMG_ERR_COUNTER;
     }
 
     /* Range first, then exact length, using a wider type for the sum. */
-    uint32_t psize = rd32(buf + IMG_OFF_PAYLOAD_SIZE);
+    uint32_t psize = le_rd32(buf + IMG_OFF_PAYLOAD_SIZE);
     if (psize < IMG_PAYLOAD_MIN || psize > IMG_PAYLOAD_MAX) {
         return IMG_ERR_SIZE;
     }
@@ -72,16 +79,10 @@ img_err_t image_parse(const uint8_t *buf, size_t len, image_info_t *out)
         }
     }
 
-    /* Payload descriptor: FGFW | version | sample_step | health_ok */
-    const uint8_t *desc = buf + IMG_HEADER_LEN;
-    if (memcmp(desc, "FGFW", 4) != 0 ||
-        rd32(desc + 4) != version) {
-        return IMG_ERR_DESCRIPTOR;
-    }
-    uint32_t step = rd32(desc + 8);
-    uint32_t health = rd32(desc + 12);
-    if (step < 1 || step > 100 || health > 1) {
-        return IMG_ERR_DESCRIPTOR;
+    uint32_t step, health;
+    img_err_t e = image_parse_descriptor(buf + IMG_HEADER_LEN, version, &step, &health);
+    if (e != IMG_OK) {
+        return e;
     }
 
     if (out != NULL) {

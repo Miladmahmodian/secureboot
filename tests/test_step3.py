@@ -1,139 +1,74 @@
 #!/usr/bin/env python3
-"""Step 3 tests: INSTALL with structural checks, STATUS, RESTART.
-
-Runs fg_device as a child process, talks to it over stdin/stdout and inspects
-flash.bin directly. Exit code is non-zero if any test fails.
-"""
-import json
+"""Step 3 tests (kept as regression): INSTALL with structural checks, STATUS, RESTART."""
 import os
-import subprocess
 import sys
-import tempfile
-import unittest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
-import imagegen as ig  # noqa: E402
-
-BIN = os.environ.get("FG_DEVICE", "./fg_device")
-SLOT_A, SLOT_B = 0, 65536
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import FlashTest, SLOT_A, SLOT_B, ig, log, run_tests
 
 
-class Dev:
-    def __init__(self, flash):
-        self.p = subprocess.Popen([BIN, "--flash", flash], stdin=subprocess.PIPE,
-                                  stdout=subprocess.PIPE, text=True, bufsize=1)
-
-    def cmd(self, line):
-        self.p.stdin.write(line + "\n")
-        self.p.stdin.flush()
-        out = self.p.stdout.readline()
-        if not out:
-            raise RuntimeError("fg_device closed its output")
-        return json.loads(out)
-
-    def close(self):
-        try:
-            self.cmd("QUIT")
-        except Exception:
-            pass
-        self.p.stdin.close()
-        self.p.stdout.close()
-        self.p.wait(timeout=5)
-
-
-class Step3(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.flash = os.path.join(self.tmp.name, "flash.bin")
-        self.base = ig.build_image(version=1, counter=1)
-        ig.make_flash(self.flash, self.base)
-        self.dev = Dev(self.flash)
-
-    def tearDown(self):
-        self.dev.close()
-        self.tmp.cleanup()
-
-    def img(self, name, data):
-        path = os.path.join(self.tmp.name, name)
-        with open(path, "wb") as f:
-            f.write(data)
-        return path
-
-    def flash_bytes(self):
-        with open(self.flash, "rb") as f:
-            return f.read()
-
+class Step3(FlashTest):
     # ---- boot / status -----------------------------------------------------
 
     def test_boot_status(self):
-        s = self.dev.cmd("STATUS")
-        self.assertEqual(s["ok"], True)
-        self.assertEqual(s["state"], "confirmed")
-        self.assertEqual(s["active_slot"], "A")
-        self.assertEqual(s["firmware_version"], 1)
-        self.assertEqual(s["confirmed_counter"], 1)
-        self.assertEqual(s["payload_sha256"], ig.payload_sha_hex(self.base))
+        self.expect_status("confirmed", "A", 1, 1, self.base)
 
     def test_blank_flash_is_recovery_required(self):
         self.dev.close()
-        ig.make_flash(self.flash)
+        ig.make_flash(self.flash)                       # all 0xFF
+        from common import Dev
         self.dev = Dev(self.flash)
-        self.assertEqual(self.dev.cmd("STATUS")["state"], "recovery_required")
+        s = self.dev.cmd("STATUS")
+        self.expect("state", s["state"], "recovery_required")
         r = self.dev.cmd("INSTALL nothing.bin")
-        self.assertEqual((r["ok"], r["code"]), (False, "RECOVERY_REQUIRED"))
+        self.expect("INSTALL refused (ok, code)", (r["ok"], r["code"]),
+                    (False, "RECOVERY_REQUIRED"))
 
     def test_unknown_command(self):
         r = self.dev.cmd("DANCE")
-        self.assertEqual((r["ok"], r["code"]), (False, "UNKNOWN_COMMAND"))
+        self.expect("(ok, code)", (r["ok"], r["code"]), (False, "UNKNOWN_COMMAND"))
 
     # ---- valid install / restart -------------------------------------------
 
     def test_install_restart_trial(self):
         before = self.flash_bytes()
-        v2 = ig.build_image(version=2, counter=2)
-        r = self.dev.cmd("INSTALL " + self.img("v2.bin", v2))
-        self.assertEqual((r["ok"], r["slot"], r["firmware_version"]), (True, "B", 2))
+        path, v2 = self.img("v2.bin", version=2, counter=2)
+        r = self.dev.cmd("INSTALL " + path)
+        self.expect("install result (ok, slot, version)",
+                    (r["ok"], r["slot"], r["firmware_version"]), (True, "B", 2))
+        self.show_flash()
 
         after = self.flash_bytes()
-        self.assertEqual(after[SLOT_B:SLOT_B + len(v2)], v2)       # bytes landed
-        self.assertEqual(after[SLOT_A:SLOT_B], before[SLOT_A:SLOT_B])  # slot A untouched
-        s = self.dev.cmd("STATUS")                                  # still old version
-        self.assertEqual((s["state"], s["active_slot"], s["firmware_version"]),
-                         ("pending", "A", 1))
+        self.expect_slot("slot B holds v2", SLOT_B, v2)
+        self.expect("slot A untouched", after[SLOT_A:SLOT_B] == before[SLOT_A:SLOT_B], True)
+        self.expect_status("pending", "A", 1, 1)         # still running the old one
 
-        self.assertEqual(self.dev.cmd("RESTART")["ok"], True)
-        s = self.dev.cmd("STATUS")
-        self.assertEqual((s["state"], s["active_slot"], s["firmware_version"],
-                          s["confirmed_counter"]), ("trial", "B", 2, 1))
-        self.assertEqual(s["payload_sha256"], ig.payload_sha_hex(v2))
+        self.expect("RESTART ok", self.dev.cmd("RESTART")["ok"], True)
+        self.expect_status("trial", "B", 2, 1, v2)       # confirmed_counter still old
 
     def test_install_conflict_during_trial(self):
-        v2 = self.img("v2.bin", ig.build_image(version=2, counter=2))
-        self.dev.cmd("INSTALL " + v2)
+        path, _ = self.img("v2.bin", version=2, counter=2)
+        self.dev.cmd("INSTALL " + path)
         self.dev.cmd("RESTART")
-        r = self.dev.cmd("INSTALL " + v2)
-        self.assertEqual((r["ok"], r["code"]), (False, "CONFLICT"))
+        r = self.dev.cmd("INSTALL " + path)
+        self.expect("(ok, code)", (r["ok"], r["code"]), (False, "CONFLICT"))
 
     def test_duplicate_and_replace_pending(self):
-        v2 = ig.build_image(version=2, counter=2)
-        p2 = self.img("v2.bin", v2)
-        self.assertEqual(self.dev.cmd("INSTALL " + p2)["ok"], True)
+        p2, v2 = self.img("v2.bin", version=2, counter=2)
+        self.expect("first install ok", self.dev.cmd("INSTALL " + p2)["ok"], True)
         snap = self.flash_bytes()
-        self.assertEqual(self.dev.cmd("INSTALL " + p2)["ok"], True)   # no-op
-        self.assertEqual(self.flash_bytes(), snap)
+        self.expect("duplicate install ok", self.dev.cmd("INSTALL " + p2)["ok"], True)
+        self.expect("duplicate left flash unchanged", self.flash_bytes() == snap, True)
 
-        v3 = ig.build_image(version=3, counter=3)
-        self.assertEqual(self.dev.cmd("INSTALL " + self.img("v3.bin", v3))["ok"], True)
-        self.assertEqual(self.flash_bytes()[SLOT_B:SLOT_B + len(v3)], v3)
-        s = self.dev.cmd("STATUS")
-        self.assertEqual((s["firmware_version"], s["confirmed_counter"]), (1, 1))
+        p3, v3 = self.img("v3.bin", version=3, counter=3)
+        self.expect("replacing install ok", self.dev.cmd("INSTALL " + p3)["ok"], True)
+        self.expect_slot("slot B now holds v3", SLOT_B, v3)
+        self.expect_status("pending", "A", 1, 1)
 
     def test_max_size_image_fits(self):
-        big = ig.build_image(version=2, counter=2, payload_size=65392)
-        self.assertEqual(len(big), 65536)
-        r = self.dev.cmd("INSTALL " + self.img("big.bin", big))
-        self.assertEqual(r["ok"], True)
-        self.assertEqual(self.flash_bytes()[SLOT_B:SLOT_B + 65536], big)
+        path, big = self.img("big.bin", version=2, counter=2, payload_size=65392)
+        self.expect("image length", len(big), 65536)
+        self.expect("install ok", self.dev.cmd("INSTALL " + path)["ok"], True)
+        self.expect_slot("slot B holds the full 64 KiB image", SLOT_B, big)
 
     # ---- rejected images: nothing may change -------------------------------
 
@@ -153,7 +88,7 @@ class Step3(unittest.TestCase):
         ("truncated_payload", dict(cut=144 + 100), "TRUNCATED"),
         ("empty_file", dict(cut=0), "TRUNCATED"),
         ("extra_trailing_byte", dict(extra=b"\x00"), "BAD_SIZE"),
-        ("reserved_nonzero", dict(reserved=b"\x00\x00\x00\x00\x00\x00\x00\x01"), "BAD_RESERVED"),
+        ("reserved_nonzero", dict(reserved=b"\x00" * 7 + b"\x01"), "BAD_RESERVED"),
         ("desc_bad_magic", dict(desc_magic=b"XXXX"), "BAD_DESCRIPTOR"),
         ("desc_version_mismatch", dict(version=2, counter=2, desc_version=3), "BAD_DESCRIPTOR"),
         ("step_zero", dict(version=2, counter=2, step=0), "BAD_DESCRIPTOR"),
@@ -167,25 +102,28 @@ class Step3(unittest.TestCase):
                 kw = dict(kw)
                 kw.setdefault("version", 2)
                 kw.setdefault("counter", 2)
-                path = self.img(name + ".bin", ig.build_image(**kw))
+                path, _ = self.img(name + ".bin", **kw)
                 flash_before = self.flash_bytes()
-                status_before = self.dev.cmd("STATUS")
-                r = self.dev.cmd("INSTALL " + path)
-                self.assertEqual((r["ok"], r["code"]), (False, code))
-                self.assertEqual(self.flash_bytes(), flash_before)
-                self.assertEqual(self.dev.cmd("STATUS"), status_before)
+                with self.quiet():
+                    status_before = self.dev.cmd("STATUS")
+                    r = self.dev.cmd("INSTALL " + path)
+                    status_after = self.dev.cmd("STATUS")
+                self.assertEqual((r["ok"], r["code"]), (False, code), name)
+                self.assertEqual(self.flash_bytes(), flash_before, name + ": flash changed")
+                self.assertEqual(status_after, status_before, name + ": status changed")
+                log(f"[ok] {name:<26} -> {r['code']:<15} flash+status unchanged")
 
     def test_file_larger_than_slot(self):
-        path = self.img("huge.bin", ig.build_image(version=2, counter=2) + bytes(70000))
+        path, _ = self.img("huge.bin", version=2, counter=2, extra=bytes(70000))
         before = self.flash_bytes()
         r = self.dev.cmd("INSTALL " + path)
-        self.assertEqual((r["ok"], r["code"]), (False, "TOO_LARGE"))
-        self.assertEqual(self.flash_bytes(), before)
+        self.expect("(ok, code)", (r["ok"], r["code"]), (False, "TOO_LARGE"))
+        self.expect("flash unchanged", self.flash_bytes() == before, True)
 
     def test_missing_file(self):
         r = self.dev.cmd("INSTALL /no/such/file.bin")
-        self.assertEqual((r["ok"], r["code"]), (False, "IO_ERROR"))
+        self.expect("(ok, code)", (r["ok"], r["code"]), (False, "IO_ERROR"))
 
 
 if __name__ == "__main__":
-    unittest.main()
+    run_tests()

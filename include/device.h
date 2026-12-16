@@ -4,25 +4,30 @@
 #include <stdint.h>
 
 #include "image.h"
-
-typedef enum {
-    ST_CONFIRMED,
-    ST_PENDING,
-    ST_TRIAL,
-    ST_RECOVERY_REQUIRED
-} dev_state_t;
+#include "meta.h"
 
 /*
- * Step 3: state lives in memory only. Persistent metadata arrives in step 5,
- * so for now the boot logic simply looks for a valid image in slot A.
+ * Step 5: the state lives in flash (two metadata pages). device_boot() rebuilds
+ * everything from there, so killing the process and starting it again is the
+ * same as the RESTART command: both simply run device_boot().
+ *
+ *   durable record      what boot does with it
+ *   ------------------  -------------------------------------------------------
+ *   confirmed           run the confirmed image
+ *   pending             candidate valid  -> commit "trial", run the candidate
+ *                       candidate broken -> commit "confirmed", run confirmed
+ *   trial               restart without CONFIRM -> commit "confirmed", run confirmed
+ *
+ *   INSTALL:  write inactive slot, then commit "pending"
+ *   CONFIRM:  commit "confirmed" with the candidate as the new confirmed image
  */
 typedef struct {
-    dev_state_t  state;
-    int          active_slot;        /* 0 = A, 1 = B */
-    image_info_t active;
-    uint64_t     confirmed_counter;
-    int          pending_slot;
-    image_info_t pending;
+    int           recovery;          /* 1 = RECOVERY_REQUIRED, nothing is run   */
+    meta_record_t rec;               /* newest durable record                   */
+    int           meta_page;         /* page that holds rec                     */
+    int           active_slot;       /* 0 = A, 1 = B: the image that is running */
+    image_info_t  active;
+    uint64_t      runtime_counter;   /* SAMPLE counter, zero after every boot   */
 } device_t;
 
 void device_boot(device_t *d);
