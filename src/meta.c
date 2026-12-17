@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "flash_ops.h"
+#include "hooks.h"
 #include "le.h"
 
 #define LAYOUT_VERSION 1u
@@ -162,7 +163,8 @@ meta_load_t meta_load(meta_record_t *rec, int *page)
     return META_LOAD_CORRUPT;
 }
 
-int meta_commit(meta_record_t *cur, int *cur_page, const meta_record_t *next)
+int meta_commit(meta_record_t *cur, int *cur_page, const meta_record_t *next,
+                const char *mid_hook)
 {
     int target = 1 - *cur_page;
     meta_record_t rec = *next;
@@ -171,8 +173,16 @@ int meta_commit(meta_record_t *cur, int *cur_page, const meta_record_t *next)
     rec.seq = cur->seq + 1;
     encode(&rec, buf);
 
-    if (flash_erase(page_off(target), FLASH_ERASE_SIZE) != 0 ||
-        flash_program(page_off(target), buf, sizeof buf) != 0 ||
+    const size_t half = META_RECORD_LEN / 2;
+    uint32_t off = page_off(target);
+
+    if (flash_erase(off, FLASH_ERASE_SIZE) != 0 ||
+        flash_program(off, buf, half) != 0 ||
+        flash_sync() != 0) {
+        return -1;
+    }
+    hook_point(mid_hook);                    /* half a record on flash, no CRC yet */
+    if (flash_program(off + (uint32_t)half, buf + half, sizeof buf - half) != 0 ||
         flash_sync() != 0) {
         return -1;
     }
@@ -187,8 +197,8 @@ int meta_init(const meta_record_t *first, meta_record_t *cur, int *cur_page)
     int page = 1;               /* so the first commit lands in page 0 */
 
     memset(&tmp, 0, sizeof tmp);
-    if (meta_commit(&tmp, &page, first) != 0 ||
-        meta_commit(&tmp, &page, first) != 0) {
+    if (meta_commit(&tmp, &page, first, NULL) != 0 ||
+        meta_commit(&tmp, &page, first, NULL) != 0) {
         return -1;
     }
     *cur = tmp;

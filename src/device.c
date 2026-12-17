@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "flash_ops.h"
+#include "hooks.h"
 
 /* One slot-sized work buffer, shared by boot and INSTALL. */
 static uint8_t g_img[SLOT_SIZE];
@@ -138,7 +139,7 @@ static int commit_back_to_confirmed(device_t *d)
     meta_record_t next = d->rec;
     next.state = META_CONFIRMED;
     clear_candidate(&next);
-    return meta_commit(&d->rec, &d->meta_page, &next);
+    return meta_commit(&d->rec, &d->meta_page, &next, NULL);
 }
 
 void device_boot(device_t *d)
@@ -186,7 +187,8 @@ void device_boot(device_t *d)
                          d->rec.candidate_sha256, &cand)) {
             meta_record_t next = d->rec;
             next.state = META_TRIAL;
-            if (meta_commit(&d->rec, &d->meta_page, &next) == 0) {
+            if (meta_commit(&d->rec, &d->meta_page, &next, NULL) == 0) {
+                hook_point("F2");            /* trial marker is durable */
                 d->active_slot = slot;
                 d->active = cand;
                 boot_log("pending image valid: trial marker committed, running slot %c",
@@ -328,10 +330,18 @@ static void cmd_install(device_t *d, const char *path)
         return;
     }
 
-    /* 1) image into the inactive slot (the confirmed slot is never touched) */
+    /* 1) image into the inactive slot (the confirmed slot is never touched),
+     *    in two halves so a crash in the middle can be tested (F1) */
     int target = 1 - d->rec.confirmed_slot;
+    size_t half = len / 2;
     if (flash_erase(slot_off(target), SLOT_SIZE) != 0 ||
-        flash_program(slot_off(target), g_img, len) != 0 ||
+        flash_program(slot_off(target), g_img, half) != 0 ||
+        flash_sync() != 0) {
+        reply_err("IO_ERROR", "flash write failed");
+        return;
+    }
+    hook_point("F1");
+    if (flash_program(slot_off(target) + (uint32_t)half, g_img + half, len - half) != 0 ||
         flash_sync() != 0) {
         reply_err("IO_ERROR", "flash write failed");
         return;
@@ -344,7 +354,7 @@ static void cmd_install(device_t *d, const char *path)
     next.candidate_version = info.firmware_version;
     next.candidate_counter = info.security_counter;
     memcpy(next.candidate_sha256, info.payload_sha256, 32);
-    if (meta_commit(&d->rec, &d->meta_page, &next) != 0) {
+    if (meta_commit(&d->rec, &d->meta_page, &next, NULL) != 0) {
         reply_err("IO_ERROR", "metadata write failed");
         return;
     }
@@ -396,10 +406,11 @@ static void cmd_confirm(device_t *d)
     next.confirmed_counter = d->rec.candidate_counter;
     memcpy(next.confirmed_sha256, d->rec.candidate_sha256, 32);
     clear_candidate(&next);
-    if (meta_commit(&d->rec, &d->meta_page, &next) != 0) {
+    if (meta_commit(&d->rec, &d->meta_page, &next, "F3") != 0) {
         reply_err("IO_ERROR", "metadata write failed");
         return;
     }
+    hook_point("F4");                        /* committed, reply not sent yet */
 
     printf("{\"ok\":true,\"firmware_version\":%" PRIu32 ",\"confirmed_counter\":%" PRIu64 "}\n",
            d->rec.confirmed_version, d->rec.confirmed_counter);

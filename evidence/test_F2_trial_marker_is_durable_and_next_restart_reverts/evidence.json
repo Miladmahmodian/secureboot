@@ -1,0 +1,161 @@
+{
+  "test": "test_F2_trial_marker_is_durable_and_next_restart_reverts",
+  "note": "",
+  "interruption_point": "F2 (trial record synced)",
+  "inputs": {
+    "v2.bin": {
+      "bytes": 400,
+      "sha256": "1b0e96ef37f31ba946d791e0da46dbd0d3fd678aac2af1d2ea796d61b5b0adc0",
+      "params": {
+        "version": 2,
+        "counter": 2,
+        "step": 25
+      }
+    }
+  },
+  "status_after_restart": {
+    "ok": true,
+    "state": "confirmed",
+    "active_slot": "A",
+    "firmware_version": 1,
+    "confirmed_counter": 1,
+    "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+  },
+  "at_interruption": {
+    "slots": {
+      "A": {
+        "slot_sha256": "8bb1adbfd77573ac7039f23bc3c44907480a880c9e27e70fb12efe32042ce543",
+        "erased": false,
+        "image_sha256": "104f407ff3e36e806a1926c197d95a7140a33608b2bced1e674f585c09ebebac",
+        "image_bytes": 400
+      },
+      "B": {
+        "slot_sha256": "e7f594607248276a947a16687b24d48511fa8419e7c1183ef9b29dcac1b90187",
+        "erased": false,
+        "image_sha256": "1b0e96ef37f31ba946d791e0da46dbd0d3fd678aac2af1d2ea796d61b5b0adc0",
+        "image_bytes": 400
+      }
+    },
+    "metadata_dump": [
+      {
+        "page": 0,
+        "offset": 131072,
+        "summary": "valid seq=3 state=pending confirmed=A v1 c1 candidate=B v2 c2",
+        "first_112_bytes": "46474d44010070000300000000000000020001000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e0200000002000000000000001e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c9791c8bd3241"
+      },
+      {
+        "page": 1,
+        "offset": 135168,
+        "summary": "valid seq=4 state=trial confirmed=A v1 c1 candidate=B v2 c2",
+        "first_112_bytes": "46474d44010070000400000000000000030001000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e0200000002000000000000001e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c97916bc986c2"
+      }
+    ]
+  },
+  "after_restart": {
+    "slots": {
+      "A": {
+        "slot_sha256": "8bb1adbfd77573ac7039f23bc3c44907480a880c9e27e70fb12efe32042ce543",
+        "erased": false,
+        "image_sha256": "104f407ff3e36e806a1926c197d95a7140a33608b2bced1e674f585c09ebebac",
+        "image_bytes": 400
+      },
+      "B": {
+        "slot_sha256": "e7f594607248276a947a16687b24d48511fa8419e7c1183ef9b29dcac1b90187",
+        "erased": false,
+        "image_sha256": "1b0e96ef37f31ba946d791e0da46dbd0d3fd678aac2af1d2ea796d61b5b0adc0",
+        "image_bytes": 400
+      }
+    },
+    "metadata_dump": [
+      {
+        "page": 0,
+        "offset": 131072,
+        "summary": "valid seq=5 state=confirmed confirmed=A v1 c1",
+        "first_112_bytes": "46474d44010070000500000000000000010000000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001905fa0"
+      },
+      {
+        "page": 1,
+        "offset": 135168,
+        "summary": "valid seq=4 state=trial confirmed=A v1 c1 candidate=B v2 c2",
+        "first_112_bytes": "46474d44010070000400000000000000030001000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e0200000002000000000000001e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c97916bc986c2"
+      }
+    ]
+  },
+  "command_log": [
+    {
+      "event": "start",
+      "hook": null,
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "event": "kill -9"
+    },
+    {
+      "event": "start",
+      "hook": "F2",
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "cmd": "INSTALL /tmp/tmphz6m9_tz/v2.bin",
+      "resp": {
+        "ok": true,
+        "slot": "B",
+        "firmware_version": 2
+      }
+    },
+    {
+      "cmd": "RESTART",
+      "resp": null,
+      "died_with": -9
+    },
+    {
+      "event": "start",
+      "hook": null,
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    }
+  ]
+}

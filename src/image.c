@@ -3,6 +3,17 @@
 #include <string.h>
 
 #include "le.h"
+#include "sha256.h"
+#include "monocypher-ed25519.h"
+
+/* Trusted public key: injected at build time, never taken from an image.
+ * make PUBKEY=path/to/header.h swaps it (see Makefile). */
+#ifndef FG_PUBKEY_HEADER
+#define FG_PUBKEY_HEADER "pubkey.h"
+#endif
+#include FG_PUBKEY_HEADER
+
+static const uint8_t TRUSTED_PUBKEY[32] = FG_PUBKEY_INIT;
 
 /* Board ID: "FG-GW-001" zero padded; all 16 bytes are compared. */
 static const uint8_t EXPECTED_BOARD_ID[16] = "FG-GW-001";
@@ -96,13 +107,28 @@ img_err_t image_parse(const uint8_t *buf, size_t len, image_info_t *out)
     return IMG_OK;
 }
 
-/* STUB (step 7): will check SHA-256 of the payload and the Ed25519 signature
- * over bytes 0..79 using the public key injected at build time. */
+/*
+ * Authenticity and integrity of a complete image that already passed image_parse():
+ *   1. SHA-256 of the payload must equal the hash in the header;
+ *   2. the Ed25519 signature must verify over header bytes 0..79 (which include
+ *      that hash) with the build's public key.
+ * The hash alone proves nothing about who made the image, so both are required.
+ */
 img_err_t image_verify_crypto(const uint8_t *buf, size_t len, const image_info_t *info)
 {
-    (void)buf;
-    (void)len;
-    (void)info;
+    uint8_t digest[32];
+
+    if (len != (size_t)IMG_HEADER_LEN + info->payload_size) {
+        return IMG_ERR_SIZE;
+    }
+    sha256(buf + IMG_HEADER_LEN, info->payload_size, digest);
+    if (memcmp(digest, buf + IMG_OFF_PAYLOAD_SHA, sizeof digest) != 0) {
+        return IMG_ERR_HASH;
+    }
+    if (crypto_ed25519_check(buf + IMG_OFF_SIGNATURE, TRUSTED_PUBKEY, buf,
+                             IMG_OFF_SIGNATURE) != 0) {
+        return IMG_ERR_SIGNATURE;
+    }
     return IMG_OK;
 }
 

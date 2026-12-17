@@ -65,7 +65,8 @@ meta_load_t meta_load(meta_record_t *rec, int *page);
 
 /* Writes `next` (its seq field is ignored) as the new newest record.
  * On success *cur and *cur_page describe the record just written. */
-int meta_commit(meta_record_t *cur, int *cur_page, const meta_record_t *next);
+int meta_commit(meta_record_t *cur, int *cur_page, const meta_record_t *next,
+        const char *mid_hook);
 
 /* First boot: writes the same record to both pages (seq 1 in page 0, seq 2 in page 1). */
 int meta_init(const meta_record_t *first, meta_record_t *cur, int *cur_page);

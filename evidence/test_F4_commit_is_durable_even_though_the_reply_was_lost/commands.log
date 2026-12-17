@@ -1,0 +1,17 @@
+{"event": "start", "hook": null, "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}
+{"event": "kill -9"}
+{"event": "start", "hook": "F4", "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}
+{"cmd": "INSTALL /tmp/tmpym2h215u/v2.bin", "resp": {"ok": true, "slot": "B", "firmware_version": 2}}
+{"cmd": "RESTART", "resp": {"ok": true, "state": "trial"}}
+{"cmd": "CONFIRM", "resp": null, "died_with": -9}
+{"event": "start", "hook": null, "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "B", "firmware_version": 2, "confirmed_counter": 2, "payload_sha256": "1e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c9791"}}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "B", "firmware_version": 2, "confirmed_counter": 2, "payload_sha256": "1e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c9791"}}
+{"cmd": "CONFIRM", "resp": {"ok": false, "code": "NOT_IN_TRIAL", "message": "CONFIRM is only valid during trial"}}
+{"cmd": "SAMPLE", "resp": {"ok": true, "sample_step": 25, "sample_counter": 25}}
+{"event": "kill -9"}
+{"event": "start", "hook": null, "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "B", "firmware_version": 2, "confirmed_counter": 2, "payload_sha256": "1e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c9791"}}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "B", "firmware_version": 2, "confirmed_counter": 2, "payload_sha256": "1e64ef75e13665ddf97d58ae83c9da20f2c2ccc7bcb3f802dff86e856b7c9791"}}

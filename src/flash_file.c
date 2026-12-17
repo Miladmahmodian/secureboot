@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "flash_ops.h"
+#include "hooks.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -88,7 +89,19 @@ int flash_erase(uint32_t off, size_t len)
     if (fseek(g_fp, (long)off, SEEK_SET) != 0) {
         return -1;
     }
-    return fill_ff(g_fp, len);
+    if (fill_ff(g_fp, len) != 0 || fflush(g_fp) != 0) {
+        return -1;
+    }
+    hook_flash_step();
+    return 0;
+}
+
+static int program_raw(uint32_t off, const uint8_t *src, size_t len)
+{
+    if (fseek(g_fp, (long)off, SEEK_SET) != 0 || fwrite(src, 1, len, g_fp) != len) {
+        return -1;
+    }
+    return fflush(g_fp) == 0 ? 0 : -1;
 }
 
 /*
@@ -122,11 +135,23 @@ int flash_program(uint32_t off, const void *buf, size_t len)
         done += n;
     }
 
-    /* Pass 2: write. */
-    if (fseek(g_fp, (long)off, SEEK_SET) != 0) {
+    /* Pass 2: write, in two halves, each one flushed to the file. A crash
+     * between the halves (see hooks.h) leaves a half-programmed region. */
+    if (len == 0) {
+        return 0;
+    }
+    size_t half = len / 2;
+    if (half > 0) {
+        if (program_raw(off, src, half) != 0) {
+            return -1;
+        }
+        hook_flash_step();
+    }
+    if (program_raw(off + (uint32_t)half, src + half, len - half) != 0) {
         return -1;
     }
-    return fwrite(src, 1, len, g_fp) == len ? 0 : -1;
+    hook_flash_step();
+    return 0;
 }
 
 int flash_sync(void)

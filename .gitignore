@@ -6,3 +6,4 @@ Release/
 flash.bin
 test_flash.bin
 base.bin
+*.bin

@@ -1,0 +1,10 @@
+{"event": "start", "hook": null, "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}
+{"event": "kill -9"}
+{"event": "start", "hook": "F1@2", "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}
+{"cmd": "INSTALL /tmp/tmp27cp79_e/v2.bin", "resp": {"ok": true, "slot": "B", "firmware_version": 2}}
+{"cmd": "INSTALL /tmp/tmp27cp79_e/v3.bin", "resp": null, "died_with": -9}
+{"event": "start", "hook": null, "crash_after": null}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}
+{"cmd": "STATUS", "resp": {"ok": true, "state": "confirmed", "active_slot": "A", "firmware_version": 1, "confirmed_counter": 1, "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"}}

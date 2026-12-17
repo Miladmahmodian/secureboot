@@ -1,0 +1,168 @@
+{
+  "test": "test_F1_while_replacing_a_pending_image",
+  "note": "",
+  "interruption_point": "F1@2 (replacing a pending image)",
+  "inputs": {
+    "v2.bin": {
+      "bytes": 400,
+      "sha256": "197ce97e66f073b2157594dbc189f8e83558be8805372b9a1d6c2951393d6ef4",
+      "params": {
+        "version": 2,
+        "counter": 2
+      }
+    },
+    "v3.bin": {
+      "bytes": 400,
+      "sha256": "f8a088f486755c99bea3dcd36b258f0917a34d64c9a1abf301765f1c74074914",
+      "params": {
+        "version": 3,
+        "counter": 3
+      }
+    }
+  },
+  "status_after_restart": {
+    "ok": true,
+    "state": "confirmed",
+    "active_slot": "A",
+    "firmware_version": 1,
+    "confirmed_counter": 1,
+    "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+  },
+  "at_interruption": {
+    "slots": {
+      "A": {
+        "slot_sha256": "8bb1adbfd77573ac7039f23bc3c44907480a880c9e27e70fb12efe32042ce543",
+        "erased": false,
+        "image_sha256": "104f407ff3e36e806a1926c197d95a7140a33608b2bced1e674f585c09ebebac",
+        "image_bytes": 400
+      },
+      "B": {
+        "slot_sha256": "fbe70e5d920b865d51a5806fd70183b5775633be1d19023b59e77a1c43893d43",
+        "erased": false,
+        "image_sha256": "1c04d2eea644f51012ef704bcabbea13d94e4719d1fd9c9e8ca2eb675581e611",
+        "image_bytes": 400
+      }
+    },
+    "metadata_dump": [
+      {
+        "page": 0,
+        "offset": 131072,
+        "summary": "valid seq=3 state=pending confirmed=A v1 c1 candidate=B v2 c2",
+        "first_112_bytes": "46474d44010070000300000000000000020001000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e020000000200000000000000a9271d5a6553eceb045bee8ff0e431d6ffe088c288197228be96d6b170f0dd4390985dbd"
+      },
+      {
+        "page": 1,
+        "offset": 135168,
+        "summary": "valid seq=2 state=confirmed confirmed=A v1 c1",
+        "first_112_bytes": "46474d44010070000200000000000000010000000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e000000000000000000000000000000000000000000000000000000000000000000000000000000000000000093c7f133"
+      }
+    ]
+  },
+  "after_restart": {
+    "slots": {
+      "A": {
+        "slot_sha256": "8bb1adbfd77573ac7039f23bc3c44907480a880c9e27e70fb12efe32042ce543",
+        "erased": false,
+        "image_sha256": "104f407ff3e36e806a1926c197d95a7140a33608b2bced1e674f585c09ebebac",
+        "image_bytes": 400
+      },
+      "B": {
+        "slot_sha256": "fbe70e5d920b865d51a5806fd70183b5775633be1d19023b59e77a1c43893d43",
+        "erased": false,
+        "image_sha256": "1c04d2eea644f51012ef704bcabbea13d94e4719d1fd9c9e8ca2eb675581e611",
+        "image_bytes": 400
+      }
+    },
+    "metadata_dump": [
+      {
+        "page": 0,
+        "offset": 131072,
+        "summary": "valid seq=3 state=pending confirmed=A v1 c1 candidate=B v2 c2",
+        "first_112_bytes": "46474d44010070000300000000000000020001000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e020000000200000000000000a9271d5a6553eceb045bee8ff0e431d6ffe088c288197228be96d6b170f0dd4390985dbd"
+      },
+      {
+        "page": 1,
+        "offset": 135168,
+        "summary": "valid seq=4 state=confirmed confirmed=A v1 c1",
+        "first_112_bytes": "46474d44010070000400000000000000010000000100000001000000000000001a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e00000000000000000000000000000000000000000000000000000000000000000000000000000000000000009c56c0d5"
+      }
+    ]
+  },
+  "command_log": [
+    {
+      "event": "start",
+      "hook": null,
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "event": "kill -9"
+    },
+    {
+      "event": "start",
+      "hook": "F1@2",
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "cmd": "INSTALL /tmp/tmp27cp79_e/v2.bin",
+      "resp": {
+        "ok": true,
+        "slot": "B",
+        "firmware_version": 2
+      }
+    },
+    {
+      "cmd": "INSTALL /tmp/tmp27cp79_e/v3.bin",
+      "resp": null,
+      "died_with": -9
+    },
+    {
+      "event": "start",
+      "hook": null,
+      "crash_after": null
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    },
+    {
+      "cmd": "STATUS",
+      "resp": {
+        "ok": true,
+        "state": "confirmed",
+        "active_slot": "A",
+        "firmware_version": 1,
+        "confirmed_counter": 1,
+        "payload_sha256": "1a58ca49e639ff3121f02466ade285522ac066d75de156f8b41f238cadfecc7e"
+      }
+    }
+  ]
+}
