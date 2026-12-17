@@ -53,7 +53,6 @@ Why it is good:
 
 Where it fits, and where it does not (compared with a swap-based bootloader such as wolfBoot,
 which keeps the running image at a fixed BOOT address and swaps or copies the update into it;
-this is my reading of its documented design, so check its manual before quoting it):
 
 | | This model (A/B slots + record) | Swap-based (wolfBoot style) |
 |---|---|---|

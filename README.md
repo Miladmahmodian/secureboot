@@ -51,17 +51,3 @@ Lab keys only: `python3 tools/genkey.py demo|alt` (seeds in `keys/`, determinist
 slot hashes, metadata dump at the interruption and after the restart), `commands.log`,
 `flash_at_interruption.bin`, `flash_after_restart.bin`.
 Failed runs are kept the same way: nothing is deleted.
-
-## Release (local Git)
-
-```sh
-git init && git add -A && git commit -m "final"
-git tag -a final -m "assessment delivery" && git rev-parse HEAD   # Commit ID for the delivery form
-zip -r delivery.zip . -x '.git/*'
-```
-
-## Assumptions to confirm
-
-Signed range is header bytes 0..79 (contract.md; the brief says header..payload, the payload is
-bound through the hash inside the range). Anti-rollback compares the counter only. `active_slot`
-is reported as `"A"`/`"B"`. Details in `REPORT.md` section 5.
