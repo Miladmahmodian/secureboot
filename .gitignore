@@ -5,3 +5,4 @@ Release/
 *.d
 flash.bin
 test_flash.bin
+base.bin
